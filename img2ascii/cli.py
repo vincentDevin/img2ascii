@@ -1,10 +1,4 @@
-#!/usr/bin/env python3
-"""
-Convert images into colored ASCII art.
-
-A flexible command-line tool for converting images to ASCII art with support
-for multiple color modes, ASCII styles, and batch processing.
-"""
+"""Command-line interface and interactive mode."""
 
 import argparse
 import glob
@@ -13,210 +7,14 @@ import sys
 from pathlib import Path
 from PIL import Image
 
+from .converter import image_to_ascii, ASCII_STYLES
+from .viewer import view_ascii_file, is_text_file
+
 try:
     import questionary
     QUESTIONARY_AVAILABLE = True
 except ImportError:
     QUESTIONARY_AVAILABLE = False
-
-
-# ASCII character sets for different styles
-ASCII_STYLES = {
-    "standard": " .:-=+*#%@",
-    "simple": " .:;+=xX%#",
-    "detailed": " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
-    "blocks": " ░▒▓█",
-}
-
-# Character cells in terminals are taller than they are wide.
-# This factor corrects the aspect ratio.
-CHAR_ASPECT = 0.55
-
-
-def rgb_to_xterm256(r: int, g: int, b: int) -> int:
-    """Approximate mapping from 24-bit RGB to nearest xterm-256 color index."""
-    # Map RGB (0-255) to 6×6×6 color cube (0-5 on each axis)
-    r_c = int(round(r / 255 * 5))
-    g_c = int(round(g / 255 * 5))
-    b_c = int(round(b / 255 * 5))
-    cube_idx = 16 + 36 * r_c + 6 * g_c + b_c
-
-    # Map to grayscale ramp (232–255)
-    gray_level = int(round(((r + g + b) / 3) / 255 * 23))
-    gray_idx = 232 + gray_level
-
-    def cube_rgb(idx: int):
-        idx -= 16
-        rc = idx // 36
-        gc = (idx % 36) // 6
-        bc = idx % 6
-        return (
-            int(round(rc * 255 / 5)),
-            int(round(gc * 255 / 5)),
-            int(round(bc * 255 / 5)),
-        )
-
-    def gray_rgb(idx: int):
-        g_val = int(round((idx - 232) * 255 / 23))
-        return (g_val, g_val, g_val)
-
-    cr, cg, cb = cube_rgb(cube_idx)
-    gr, gg, gb = gray_rgb(gray_idx)
-
-    dcube = (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2
-    dgray = (gr - r) ** 2 + (gg - g) ** 2 + (gb - b) ** 2
-
-    return gray_idx if dgray < dcube else cube_idx
-
-
-def rgb_to_grayscale(r: int, g: int, b: int) -> int:
-    """Convert RGB to grayscale using perceived luminance."""
-    lum = int(0.2126 * r + 0.7152 * g + 0.0722 * b)
-    # Map to grayscale palette (232-255 in xterm-256)
-    gray_level = int(round(lum / 255 * 23))
-    return 232 + gray_level
-
-
-def detect_background_color(img: Image.Image) -> tuple:
-    """
-    Detect the background color by sampling corners and edges of the image.
-    Returns the most common color found in the corners/edges.
-    """
-    # Ensure image is in RGB mode for consistent color sampling
-    if img.mode != "RGB":
-        img = img.convert("RGB")
-
-    width, height = img.size
-    samples = []
-
-    # Sample size for corners
-    sample_size = min(10, width // 10, height // 10)
-
-    # Sample all four corners
-    corners = [
-        (0, 0),  # Top-left
-        (width - 1, 0),  # Top-right
-        (0, height - 1),  # Bottom-left
-        (width - 1, height - 1),  # Bottom-right
-    ]
-
-    for cx, cy in corners:
-        for dx in range(min(sample_size, width - cx)):
-            for dy in range(min(sample_size, height - cy)):
-                x = min(cx + dx if cx == 0 else cx - dx, width - 1)
-                y = min(cy + dy if cy == 0 else cy - dy, height - 1)
-                samples.append(img.getpixel((x, y)))
-
-    # Sample top and bottom edges
-    for x in range(0, width, max(1, width // 20)):
-        samples.append(img.getpixel((x, 0)))
-        samples.append(img.getpixel((x, height - 1)))
-
-    # Sample left and right edges
-    for y in range(0, height, max(1, height // 20)):
-        samples.append(img.getpixel((0, y)))
-        samples.append(img.getpixel((width - 1, y)))
-
-    # Find the most common color
-    from collections import Counter
-    color_counts = Counter(samples)
-    most_common_color = color_counts.most_common(1)[0][0]
-
-    return most_common_color
-
-
-def is_background_color(r: int, g: int, b: int, bg_color: tuple, threshold: int = 30) -> bool:
-    """
-    Check if a color is close to the background color within a threshold.
-    Uses Euclidean distance in RGB space.
-    """
-    if bg_color is None:
-        return False
-
-    bg_r, bg_g, bg_b = bg_color
-    distance = ((r - bg_r) ** 2 + (g - bg_g) ** 2 + (b - bg_b) ** 2) ** 0.5
-    return distance <= threshold
-
-
-def format_pixel(r: int, g: int, b: int, char: str, color_mode: str) -> str:
-    """Format a single pixel character with color based on the color mode."""
-    if color_mode == "none":
-        return char
-    elif color_mode == "xterm256":
-        color_idx = rgb_to_xterm256(r, g, b)
-        return f"\x1b[38;5;{color_idx}m{char}"
-    elif color_mode == "truecolor":
-        return f"\x1b[38;2;{r};{g};{b}m{char}"
-    elif color_mode == "grayscale":
-        gray_idx = rgb_to_grayscale(r, g, b)
-        return f"\x1b[38;5;{gray_idx}m{char}"
-    else:
-        return char
-
-
-def image_to_ascii(
-    img: Image.Image,
-    width: int,
-    style: str = "standard",
-    color_mode: str = "xterm256",
-    remove_bg: bool = True,
-    bg_color: tuple = None,
-    bg_threshold: int = 30,
-) -> str:
-    """Convert a PIL image to ASCII art and return it as a text block."""
-    ascii_chars = ASCII_STYLES.get(style, ASCII_STYLES["standard"])
-
-    orig_w, orig_h = img.size
-
-    # Compute target size
-    new_w = width
-    new_h = int(orig_h * (new_w / orig_w) * CHAR_ASPECT)
-    if new_h < 1:
-        new_h = 1
-
-    # Detect background color BEFORE resizing (from original image)
-    detected_bg = None
-    if remove_bg:
-        if bg_color is not None:
-            # Parse bg_color if it's a string like "255,255,255"
-            if isinstance(bg_color, str):
-                detected_bg = tuple(map(int, bg_color.split(",")))
-            else:
-                detected_bg = bg_color
-        else:
-            # Auto-detect from original image before resize
-            detected_bg = detect_background_color(img)
-
-    # Now resize and convert after background detection
-    img = img.resize((new_w, new_h), Image.Resampling.BICUBIC)
-    img = img.convert("RGB")
-
-    lines = []
-
-    for y in range(new_h):
-        line_parts = []
-        for x in range(new_w):
-            r, g, b = img.getpixel((x, y))
-
-            # Check if this pixel is background
-            if remove_bg and is_background_color(r, g, b, detected_bg, bg_threshold):
-                # Use space for background pixels
-                line_parts.append(" ")
-            else:
-                # Perceived luminance for character choice
-                lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                idx = int(lum / 255 * (len(ascii_chars) - 1))
-                ch = ascii_chars[idx]
-
-                formatted_char = format_pixel(r, g, b, ch, color_mode)
-                line_parts.append(formatted_char)
-
-        # Reset color at line end (unless no-color mode)
-        if color_mode != "none":
-            line_parts.append("\x1b[0m")
-        lines.append("".join(line_parts))
-
-    return "\n".join(lines)
 
 
 def generate_output_path(input_path: str, output_dir: str) -> str:
@@ -273,33 +71,6 @@ def process_image(
     except Exception as e:
         print(f"✗ Error processing {img_path}: {e}", file=sys.stderr)
         return False
-
-
-def view_ascii_file(file_path: str) -> bool:
-    """View an existing ASCII art file."""
-    try:
-        file_path = os.path.expanduser(file_path)
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        print()
-        print(content)
-        print()
-        return True
-    except FileNotFoundError:
-        print(f"✗ Error: File not found: {file_path}", file=sys.stderr)
-        return False
-    except PermissionError:
-        print(f"✗ Error: Permission denied: {file_path}", file=sys.stderr)
-        return False
-    except Exception as e:
-        print(f"✗ Error reading {file_path}: {e}", file=sys.stderr)
-        return False
-
-
-def is_text_file(file_path: str) -> bool:
-    """Check if a file is a text file (not an image)."""
-    text_extensions = {".txt", ".ansi", ".ascii"}
-    return Path(file_path).suffix.lower() in text_extensions
 
 
 def expand_file_patterns(patterns: list) -> list:
@@ -525,6 +296,7 @@ def interactive_mode():
 
 
 def main():
+    """Main entry point for the CLI."""
     # Check if no arguments provided - trigger interactive mode
     if len(sys.argv) == 1:
         interactive_mode()
@@ -696,7 +468,3 @@ Examples:
         print(f"Completed: {success_count}/{len(image_files)} images processed successfully")
         if success_count < len(image_files):
             sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()

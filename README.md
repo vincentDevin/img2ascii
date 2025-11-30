@@ -14,6 +14,29 @@ A flexible command-line tool that transforms images into ASCII art with support 
 - **Smart Defaults**: Automatic output directory and filename generation
 - **Aspect Ratio Correction**: Proper character cell aspect ratio handling for accurate rendering
 
+## Project Structure
+
+```
+image-to-ascii/
+├── img2ascii/               # Main package
+│   ├── __init__.py         # Package initialization
+│   ├── __main__.py         # Entry point for python -m img2ascii
+│   ├── cli.py              # CLI argument parsing & interactive mode
+│   ├── converter.py        # Image to ASCII conversion logic
+│   ├── colors.py           # Color conversion utilities
+│   ├── background.py       # Background detection & removal
+│   └── viewer.py           # ASCII art file viewer
+├── examples/                # Example outputs
+├── test-images/            # Test images (not in git)
+├── output/                 # Generated ASCII art (not in git)
+├── venv/                   # Virtual environment (not in git)
+├── README.md               # This file
+├── LICENSE                 # MIT License
+├── pyproject.toml          # Package configuration
+├── requirements.txt        # Dependencies
+└── .gitignore             # Git ignore rules
+```
+
 ## Installation
 
 1. **Clone or download this repository**
