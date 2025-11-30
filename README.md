@@ -17,7 +17,7 @@ A flexible command-line tool that transforms images into ASCII art with support 
 ## Project Structure
 
 ```
-image-to-ascii/
+img2ascii/
 ├── img2ascii/               # Main package
 │   ├── __init__.py         # Package initialization
 │   ├── __main__.py         # Entry point for python -m img2ascii
@@ -40,37 +40,46 @@ image-to-ascii/
 ## Installation
 
 1. **Clone or download this repository**
+   ```bash
+   git clone https://github.com/yourusername/img2ascii.git
+   cd img2ascii
+   ```
 
-2. **Set up virtual environment (recommended):**
+2. **Set up virtual environment and install:**
    ```bash
    python -m venv venv
    source venv/bin/activate  # On Windows: venv\Scripts\activate
+   pip install -e .
    ```
 
-3. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+   This installs the package in editable mode along with all dependencies (Pillow, questionary).
 
-   This installs both Pillow and questionary (for interactive mode).
+3. **Install as a global command (optional):**
 
-4. **Install as a global command (optional):**
+   To use `img2ascii` from anywhere without activating the venv:
+
    ```bash
-   # Create the installation directory
+   # Ensure ~/.local/bin is in your PATH
    mkdir -p ~/.local/bin
 
-   # Install img2ascii (uses the venv's Python automatically)
-   sed "1s|.*|#\!$(pwd)/venv/bin/python|" img2ascii > ~/.local/bin/img2ascii
-   chmod +x ~/.local/bin/img2ascii
+   # For bash/zsh, add to ~/.bashrc or ~/.zshrc:
+   export PATH="$HOME/.local/bin:$PATH"
 
-   # Add to PATH (for fish shell)
+   # For fish shell:
    fish_add_path ~/.local/bin
-
-   # For bash/zsh, add this to ~/.bashrc or ~/.zshrc:
-   # export PATH="$HOME/.local/bin:$PATH"
    ```
 
-   After this, restart your terminal or run `exec fish` (for fish shell), and you can use `img2ascii` from anywhere!
+   Then create the global command (run from the project directory):
+   ```bash
+   # Create a wrapper script that uses your venv's Python
+   echo "#!$(pwd)/venv/bin/python" > ~/.local/bin/img2ascii
+   echo 'from img2ascii.cli import main; main()' >> ~/.local/bin/img2ascii
+   chmod +x ~/.local/bin/img2ascii
+   ```
+
+   After this, restart your terminal and you can use `img2ascii` from anywhere!
+
+   **Important:** If you move the project folder or rename it, you'll need to re-run the install command above to update the path in the wrapper script.
 
 **Note:** If you didn't install globally, remember to activate the virtual environment before using the tool:
 ```bash
