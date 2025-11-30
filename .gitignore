@@ -1,0 +1,22 @@
+# Virtual Environment
+venv/
+env/
+*.pyc
+__pycache__/
+
+# Test Images
+test-images/
+
+# Output files
+output/*.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
